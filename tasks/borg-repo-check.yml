@@ -1,0 +1,16 @@
+---
+- block:
+    - name: check status of borg repo
+      expect:
+        command: borgmatic info --repository ssh://{{ borg_repository_host }}:{{ borg_repository_port }}/./{{ borg_repository_dir }}/{{ borg_repository_name }}
+        responses:
+          passphrase: "{{ borg_passphrase }}"
+      register: borg_info
+  rescue:
+    - name: failed borg repo status check
+      ansible.builtin.set_fact: borg_info.failed = true
+
+- name: Display borg_info.failed status
+  ansible.builtin.debug:
+    var: borg_info.failed
+  when: wit_devmode == true

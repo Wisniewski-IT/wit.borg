@@ -1,0 +1,66 @@
+---
+- block:
+    # borgmatic local config
+    - name: "create borg config.d directory"
+      file:
+        path: "{{ borg_config_dir }}"
+        state: directory
+        mode: '0700'
+        owner: root
+        group: root
+      tags: borgmatic
+
+    - name: "create borgmatic config file for repository"
+      template:
+        src: config.j2
+        dest: "{{ borg_config_dir }}/{{ inventory_hostname }}.yaml"
+      tags: borgmatic
+
+    # borgmatic remote repository - added server key to storage server?
+    - name: create borg repository directory
+      command: ssh -p {{ borg_repository_port }} {{ borg_repository_host }} mkdir -p {{ borg_repository_dir }}/{{ borg_repository_name }}
+      tags: borgmatic
+
+    - name: initialize borg repository
+      command: borgmatic init --encryption={{ borg_backup_encryption_method }}
+      tags: borgmatic
+
+    - name: create borgmatic repository
+      command: borgmatic create --repository ssh://{{ borg_repository_host }}/./{{ borg_repository_dir }}/{{ borg_repository_name }}
+      tags: borgmatic
+
+    - name: initial borgmatic run
+      command: borgmatic --verbosity -2
+      tags: borgmatic
+
+
+#    - name: register borg repository key
+#      command: borg key export ssh://{{ borg_repository_host }}:{{ borg_repository_port }}/./{{ borg_repository_dir }}/{{ borg_repository_name }}
+#      register: borg_key
+
+    # borg repository key
+#    - name: display borg_key
+#      ansible.builtin.debug:
+#        var: borg_key.stdout_lines[0]
+#      when: wit_devmode == true
+
+    # this will save the info in the /root directory
+    # if local fails add user running ansible's ssh key to root user authorized_keys
+#    - name: create root borg directory
+#      connection: local
+#      file:
+#        path: ~/.wit.borg
+#        state: directory
+
+#    - name: save borg repository key to ~/.wit.borg
+#      connection: local
+#      copy:
+#        content: "{{ borg_key.stdout_lines[0] }}"
+#        dest: ~/.wit.borg/{{ borg_repository_host }}_{{ borg_repository_name }}_repo.key
+#        force: false
+#        group: root
+#        owner: root
+#        mode: 0400
+
+  environment:
+    BORG_PASSPHRASE: "{{ borg_passphrase }}"

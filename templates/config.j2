@@ -1,0 +1,35 @@
+# https://torsion.org/borgmatic/docs/reference/configuration/
+
+source_directories: 
+{% for elem in borg_source_directories %}
+- {{elem}}
+{% endfor %}
+
+repositories:
+  - path: ssh://{{ borg_repository_host }}:{{ borg_repository_port }}/./{{ borg_repository_dir }}/{{ borg_repository_name }}
+    label: {{ borg_repository_name }}
+
+#    {% if borg_source_excludes is not none %}
+#    exclude_patterns:
+#    {% for elem in borg_source_excludes %}
+#    - {{elem}}
+#    {% endfor %}
+#    {% endif %}
+
+{% if dbname is defined %}
+mysql_databases:
+    - name: {{ dbname }}
+      hostname:  {{ dbhost }}
+      port: 3306
+      username: {{ dbuser }}
+      password: {{ dbpass }}
+{% endif %}
+
+encryption_passphrase: "{{ borg_passphrase }}"
+# port 23 for Hetzner Storage Boxes
+# ssh_command: "ssh -p {{ borg_repository_port }}"
+
+# Here you can specify how many backups should be kept at minumim for the specified time frame.
+keep_daily: 7
+keep_weekly: 4
+keep_monthly: 6

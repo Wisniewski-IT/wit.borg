@@ -1,0 +1,12 @@
+---
+# tasks file for wit.borg
+# requires wit.postgresql
+
+# TODO: test SSH connection before initializing
+
+- name: Check borg repository status
+  import_tasks: borg-repo-check.yml
+
+- name: Initialize borg repository
+  import_tasks: borg-repo-init.yml
+  when: not borg_repo_delete and borg_info.failed == true
