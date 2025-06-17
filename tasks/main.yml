@@ -4,6 +4,13 @@
 
 # TODO: test SSH connection before initializing
 
+- name: Install borgbackup dependencies
+  import_tasks: borg-dependencies.yml
+
+- name: call borgbase.ansible_role_borgbackup
+  import_role:
+    name: borgbase.ansible_role_borgbackup
+
 - name: Check borg repository status
   import_tasks: borg-repo-check.yml
 
