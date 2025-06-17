@@ -1,35 +1,49 @@
 # https://torsion.org/borgmatic/docs/reference/configuration/
+# Updated to current format (non-sectioned)
 
+# Source directories to backup
 source_directories: 
 {% for elem in borg_source_directories %}
 - {{elem}}
 {% endfor %}
 
+# Repository configuration
 repositories:
-  - path: ssh://{{ borg_repository_host }}:{{ borg_repository_port }}/./{{ borg_repository_dir }}/{{ borg_repository_name }}
-    label: {{ borg_repository_name }}
+  - path: ssh://{{ borg_repository_host }}:{{ borg_repository_port }}/./{{ borg_repository_dir }}/{{ inventory_hostname }}
+    label: {{ inventory_hostname }}
 
-#    {% if borg_source_excludes is not none %}
-#    exclude_patterns:
-#    {% for elem in borg_source_excludes %}
-#    - {{elem}}
-#    {% endfor %}
-#    {% endif %}
+{% if borg_source_excludes is defined %}
+exclude_patterns:
+{% for elem in borg_source_excludes %}
+- {{elem}}
+{% endfor %}
+{% endif %}
 
 {% if dbname is defined %}
 mysql_databases:
-    - name: {{ dbname }}
-      hostname:  {{ dbhost }}
-      port: 3306
-      username: {{ dbuser }}
-      password: {{ dbpass }}
+  - name: {{ dbname }}
+    hostname: {{ dbhost }}
+    port: 3306
+    username: {{ dbuser }}
+    password: {{ dbpass }}
 {% endif %}
 
+# Encryption settings
 encryption_passphrase: "{{ borg_passphrase }}"
-# port 23 for Hetzner Storage Boxes
-# ssh_command: "ssh -p {{ borg_repository_port }}"
 
-# Here you can specify how many backups should be kept at minumim for the specified time frame.
-keep_daily: 7
-keep_weekly: 4
-keep_monthly: 6
+# Retention policy settings (at root level, not in sections)
+keep_daily: {{ borg_retention_policy.keep_daily | default(7) }}
+keep_weekly: {{ borg_retention_policy.keep_weekly | default(4) }}
+keep_monthly: {{ borg_retention_policy.keep_monthly | default(6) }}
+{% if borg_retention_policy.keep_yearly is defined %}
+keep_yearly: {{ borg_retention_policy.keep_yearly }}
+{% endif %}
+
+{% if borgmatic_hooks is defined and borgmatic_hooks.before_backup is defined %}
+# Hooks (using commands instead of deprecated before_backup)
+commands:
+  before_backup:
+{% for command in borgmatic_hooks.before_backup %}
+    - {{ command }}
+{% endfor %}
+{% endif %}
