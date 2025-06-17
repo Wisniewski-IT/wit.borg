@@ -17,16 +17,70 @@
       tags: borgmatic
 
     # borgmatic remote repository - added server key to storage server?
-    - name: create borg repository directory
-      command: ssh -p {{ borg_repository_port }} {{ borg_repository_host }} mkdir -p {{ borg_repository_dir }}/{{ borg_repository_name }}
+    - name: Add borg repository host to known_hosts
+      ansible.builtin.known_hosts:
+        path: ~/.ssh/known_hosts
+        name: "[{{ borg_repository_host }}]:{{ borg_repository_port }}"
+        key: "{{ lookup('pipe', 'ssh-keyscan -p {{ borg_repository_port }} -T 10 {{ borg_repository_host }} 2>/dev/null') }}"
+        state: present
       tags: borgmatic
+      
+    - name: check SSH connection to borg repository host
+      command: ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -p {{ borg_repository_port }} {{ borg_repository_host }} echo "SSH connection successful"
+      register: ssh_connection_check
+      failed_when: false
+      changed_when: false
+      tags: borgmatic
+      
+    - name: install SSH key on storage box (if password is provided)
+      shell: cat ~/.ssh/id_rsa.pub | ssh -o PasswordAuthentication=yes -o ConnectTimeout=10 -p {{ borg_repository_port }} {{ borg_repository_host }} install-ssh-key
+      environment:
+        SSHPASS: "{{ borg_repository_password | default('') }}"
+      when: 
+        - ssh_connection_check.rc != 0
+        - borg_repository_password is defined
+        - borg_repository_password | length > 0
+      tags: borgmatic
+      register: ssh_key_install
+      failed_when: false
+      
+    - name: check SSH connection again after key installation
+      command: ssh -o ConnectTimeout=10 -p {{ borg_repository_port }} {{ borg_repository_host }} echo "SSH connection successful"
+      register: ssh_connection_check_again
+      failed_when: false
+      changed_when: false
+      when: ssh_key_install is defined and ssh_key_install.changed
+      tags: borgmatic
+      
+    - name: display SSH connection status
+      debug:
+        msg: |
+          SSH connection to {{ borg_repository_host }} failed.
+          
+          To set up SSH key authentication for Hetzner Storage Box:
+          1. Run: cat ~/.ssh/id_rsa.pub | ssh -o PasswordAuthentication=yes -p {{ borg_repository_port }} {{ borg_repository_host }} install-ssh-key
+          2. Enter your Storage Box password when prompted
+          
+          Note: Your SSH client has password authentication disabled by default.
+          You need to use the PasswordAuthentication=yes option to enable it temporarily.
+          
+          Alternatively, add the variable 'borg_repository_password' to your vault file.
+      when: 
+        - (ssh_connection_check.rc != 0 and not (ssh_key_install is defined)) or
+          (ssh_connection_check_again is defined and ssh_connection_check_again.rc != 0)
+      tags: borgmatic
+
+    - name: create borg repository directory
+      command: ssh -o ConnectTimeout=10 -p {{ borg_repository_port }} {{ borg_repository_host }} mkdir -p {{ borg_repository_dir }}/{{ borg_repository_name }}
+      tags: borgmatic
+      when: ssh_connection_check is succeeded
 
     - name: initialize borg repository
       command: borgmatic init --encryption={{ borg_backup_encryption_method }}
       tags: borgmatic
 
     - name: create borgmatic repository
-      command: borgmatic create --repository ssh://{{ borg_repository_host }}/./{{ borg_repository_dir }}/{{ borg_repository_name }}
+      command: borgmatic create --repository ssh://{{ borg_repository_host }}:{{ borg_repository_port }}/./{{ borg_repository_dir }}/{{ inventory_hostname }}
       tags: borgmatic
 
     - name: initial borgmatic run
