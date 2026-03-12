@@ -13,19 +13,64 @@ repositories:
     label: {{ inventory_hostname }}
 
 {% if borg_source_excludes is defined %}
+{% set _exclude_patterns = borg_source_excludes | default([]) | select('truthy') | list %}
+{% if _exclude_patterns | length > 0 %}
 exclude_patterns:
-{% for elem in borg_source_excludes %}
+{% for elem in _exclude_patterns %}
 - {{elem}}
 {% endfor %}
+{% else %}
+exclude_patterns: []
+{% endif %}
+{% else %}
+exclude_patterns: []
 {% endif %}
 
-{% if dbname is defined %}
+{% if borg_mysql_dump_enabled | default(false) %}
+{% if borg_mysql_databases is defined and (borg_mysql_databases | length > 0) %}
 mysql_databases:
-  - name: {{ dbname }}
-    hostname: {{ dbhost }}
+{% for db in borg_mysql_databases %}
+  - name: "{{ db.name }}"
+{% if db.label is defined %}
+    label: "{{ db.label }}"
+{% endif %}
+{% if db.skip_names is defined %}
+    skip_names:
+{% for skip_name in db.skip_names %}
+      - "{{ skip_name }}"
+{% endfor %}
+{% endif %}
+{% set _mysql_hostname = db.hostname | default(dbhost | default('localhost')) %}
+{% if _mysql_hostname not in ['localhost', '127.0.0.1', ''] %}
+    hostname: "{{ _mysql_hostname }}"
+    port: {{ db.port | default(3306) }}
+{% else %}
+{% if db.socket_path is defined %}
+    socket_path: "{{ db.socket_path }}"
+{% endif %}
+{% endif %}
+    username: "{{ db.username | default(dbuser | default('')) }}"
+    password: "{{ db.password | default(dbpass | default('')) }}"
+    password_transport: {{ db.password_transport | default('pipe') }}
+{% if db.options is defined %}
+    options: "{{ db.options }}"
+{% else %}
+    options: "--user={{ db.username | default(dbuser | default('')) }}"
+{% endif %}
+{% endfor %}
+{% elif dbname is defined and dbuser is defined and (dbuser | length > 0) and dbpass is defined and (dbpass | length > 0) %}
+mysql_databases:
+  - name: "{{ dbname }}"
+{% set _mysql_hostname_fallback = dbhost | default('localhost') %}
+{% if _mysql_hostname_fallback not in ['localhost', '127.0.0.1', ''] %}
+    hostname: "{{ _mysql_hostname_fallback }}"
     port: 3306
-    username: {{ dbuser }}
-    password: {{ dbpass }}
+{% endif %}
+    username: "{{ dbuser }}"
+    password: "{{ dbpass }}"
+    password_transport: pipe
+    options: "--user={{ dbuser }}"
+{% endif %}
 {% endif %}
 
 # Encryption settings
@@ -42,7 +87,8 @@ keep_yearly: {{ borg_retention_policy.keep_yearly }}
 {% if borgmatic_hooks is defined and borgmatic_hooks.before_backup is defined %}
 # Hooks (using commands instead of deprecated before_backup)
 commands:
-  before_backup:
+- before: repository
+  run:
 {% for command in borgmatic_hooks.before_backup %}
     - {{ command }}
 {% endfor %}

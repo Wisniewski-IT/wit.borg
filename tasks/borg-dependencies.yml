@@ -13,5 +13,10 @@
       - build-essential
       - libzstd-dev
       - libxxhash-dev
+      - sshpass
     state: present
     update_cache: true
+    cache_valid_time: 43200
+    update_cache_retries: 20
+    update_cache_retry_max_delay: 30
+    force_apt_get: true

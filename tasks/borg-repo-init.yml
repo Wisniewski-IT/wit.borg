@@ -17,23 +17,35 @@
       tags: borgmatic
 
     # borgmatic remote repository - added server key to storage server?
+    - name: Derive borg repository hostname
+      ansible.builtin.set_fact:
+        borg_repository_hostname: "{{ borg_repository_host.split('@')[-1] }}"
+      tags: borgmatic
+
+    - name: Scan borg repository host key
+      ansible.builtin.command: ssh-keyscan -p {{ borg_repository_port }} -T 10 {{ borg_repository_hostname }}
+      register: borg_repository_hostkey
+      changed_when: false
+      failed_when: borg_repository_hostkey.rc != 0 or (borg_repository_hostkey.stdout | length) == 0
+      tags: borgmatic
+
     - name: Add borg repository host to known_hosts
       ansible.builtin.known_hosts:
         path: ~/.ssh/known_hosts
-        name: "[{{ borg_repository_host }}]:{{ borg_repository_port }}"
-        key: "{{ lookup('pipe', 'ssh-keyscan -p {{ borg_repository_port }} -T 10 {{ borg_repository_host }} 2>/dev/null') }}"
+        name: "[{{ borg_repository_hostname }}]:{{ borg_repository_port }}"
+        key: "{{ borg_repository_hostkey.stdout }}"
         state: present
       tags: borgmatic
       
     - name: check SSH connection to borg repository host
-      command: ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -p {{ borg_repository_port }} {{ borg_repository_host }} echo "SSH connection successful"
+      command: ssh -o BatchMode=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PreferredAuthentications=publickey -o ConnectTimeout=10 -o ConnectionAttempts=1 -o StrictHostKeyChecking=yes -p {{ borg_repository_port }} {{ borg_repository_host }} echo "SSH connection successful"
       register: ssh_connection_check
       failed_when: false
       changed_when: false
       tags: borgmatic
       
     - name: install SSH key on storage box (if password is provided)
-      shell: cat ~/.ssh/id_rsa.pub | ssh -o PasswordAuthentication=yes -o ConnectTimeout=10 -p {{ borg_repository_port }} {{ borg_repository_host }} install-ssh-key
+      shell: sshpass -e ssh -o StrictHostKeyChecking=yes -o PasswordAuthentication=yes -o KbdInteractiveAuthentication=yes -o PreferredAuthentications=password -o ConnectTimeout=10 -o ConnectionAttempts=1 -p {{ borg_repository_port }} {{ borg_repository_host }} install-ssh-key < ~/.ssh/id_rsa.pub
       environment:
         SSHPASS: "{{ borg_repository_password | default('') }}"
       when: 
@@ -45,7 +57,7 @@
       failed_when: false
       
     - name: check SSH connection again after key installation
-      command: ssh -o ConnectTimeout=10 -p {{ borg_repository_port }} {{ borg_repository_host }} echo "SSH connection successful"
+      command: ssh -o BatchMode=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PreferredAuthentications=publickey -o ConnectTimeout=10 -o ConnectionAttempts=1 -o StrictHostKeyChecking=yes -p {{ borg_repository_port }} {{ borg_repository_host }} echo "SSH connection successful"
       register: ssh_connection_check_again
       failed_when: false
       changed_when: false
@@ -71,20 +83,63 @@
       tags: borgmatic
 
     - name: create borg repository directory
-      command: ssh -o ConnectTimeout=10 -p {{ borg_repository_port }} {{ borg_repository_host }} mkdir -p {{ borg_repository_dir }}/{{ borg_repository_name }}
+      command: ssh -o BatchMode=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PreferredAuthentications=publickey -o ConnectTimeout=10 -o ConnectionAttempts=1 -o StrictHostKeyChecking=yes -p {{ borg_repository_port }} {{ borg_repository_host }} mkdir -p {{ borg_repository_dir }}/{{ borg_repository_name }}
       tags: borgmatic
-      when: ssh_connection_check is succeeded
+      when:
+        - (ssh_connection_check.rc | default(1)) == 0 or (ssh_connection_check_again.rc | default(1)) == 0
 
     - name: initialize borg repository
-      command: borgmatic init --encryption={{ borg_backup_encryption_method }}
+      command: borg init --encryption={{ borg_backup_encryption_method }} ssh://{{ borg_repository_host }}:{{ borg_repository_port }}/./{{ borg_repository_dir }}/{{ borg_repository_name }}
+      register: borg_init
+      changed_when: borg_init.rc == 0
+      failed_when:
+        - borg_init.rc != 0
+        - borg_init.stderr is not search('A repository already exists at')
+      tags: borgmatic
+
+    - name: Validate borgmatic MySQL username is not root
+      ansible.builtin.command: sh -c "test -f {{ borg_config_dir }}/{{ inventory_hostname }}.yaml && grep -E '^\s*username:' {{ borg_config_dir }}/{{ inventory_hostname }}.yaml || true"
+      register: borgmatic_mysql_username_lines
+      changed_when: false
+      failed_when:
+        - borg_mysql_dump_enabled | default(false)
+        - borgmatic_mysql_username_lines.stdout | trim == ''
+        - borgmatic_mysql_username_lines.stdout is search('^\s*username:\s*root\s*$', multiline=true)
+      tags: borgmatic
+
+    - name: Validate borgmatic MySQL password is set
+      ansible.builtin.command: sh -c "test -f {{ borg_config_dir }}/{{ inventory_hostname }}.yaml && grep -qE '^\s*password:' {{ borg_config_dir }}/{{ inventory_hostname }}.yaml"
+      register: borgmatic_mysql_password_present
+      changed_when: false
+      failed_when:
+        - borg_mysql_dump_enabled | default(false)
+        - borgmatic_mysql_password_present.rc != 0
+      tags: borgmatic
+
+    - name: Show borgmatic MySQL config (password redacted)
+      ansible.builtin.command: >-
+        sh -c "
+        if [ -f {{ borg_config_dir }}/{{ inventory_hostname }}.yaml ]; then
+          awk 'BEGIN{in=0} /^mysql_databases:/{in=1} { if(in) print } /^# Encryption settings/{ if(in) exit }' {{ borg_config_dir }}/{{ inventory_hostname }}.yaml \
+          | sed -E 's/^(\s*password:\s*).*/\1\"REDACTED\"/' ;
+        fi"
+      register: borgmatic_mysql_config_snippet
+      changed_when: false
+      when: borg_mysql_dump_enabled | default(false)
+      tags: borgmatic
+
+    - name: Debug borgmatic MySQL config (password redacted)
+      ansible.builtin.debug:
+        var: borgmatic_mysql_config_snippet.stdout_lines
+      when: borg_mysql_dump_enabled | default(false)
       tags: borgmatic
 
     - name: create borgmatic repository
-      command: borgmatic create --repository ssh://{{ borg_repository_host }}:{{ borg_repository_port }}/./{{ borg_repository_dir }}/{{ inventory_hostname }}
+      command: borgmatic --config {{ borg_config_dir }}/{{ inventory_hostname }}.yaml create
       tags: borgmatic
 
     - name: initial borgmatic run
-      command: borgmatic --verbosity -2
+      command: borgmatic --config {{ borg_config_dir }}/{{ inventory_hostname }}.yaml --verbosity -2
       tags: borgmatic
 
 

@@ -7,7 +7,15 @@
 - name: Install borgbackup dependencies
   import_tasks: borg-dependencies.yml
 
-- name: call borgbase.ansible_role_borgbackup
+- name: Gather facts (required for borgbase role)
+  ansible.builtin.setup:
+    gather_subset:
+      - min
+  when: ansible_distribution is not defined
+  tags:
+    - always
+
+- name: Call borgbase.ansible_role_borgbackup
   import_role:
     name: borgbase.ansible_role_borgbackup
 
