@@ -49,7 +49,7 @@
       environment:
         SSHPASS: "{{ borg_repository_password | default('') }}"
       when: 
-        - ssh_connection_check.rc != 0
+        - (ssh_connection_check.rc | default(1)) != 0
         - borg_repository_password is defined
         - borg_repository_password | length > 0
       tags: borgmatic
@@ -78,8 +78,8 @@
           
           Alternatively, add the variable 'borg_repository_password' to your vault file.
       when: 
-        - (ssh_connection_check.rc != 0 and not (ssh_key_install is defined)) or
-          (ssh_connection_check_again is defined and ssh_connection_check_again.rc != 0)
+        - ((ssh_connection_check.rc | default(1)) != 0 and not (ssh_key_install is defined)) or
+          (ssh_connection_check_again is defined and (ssh_connection_check_again.rc | default(1)) != 0)
       tags: borgmatic
 
     - name: create borg repository directory
@@ -135,11 +135,19 @@
       tags: borgmatic
 
     - name: create borgmatic repository
-      command: borgmatic --config {{ borg_config_dir }}/{{ inventory_hostname }}.yaml create
+      ansible.builtin.command: >-
+        systemd-run
+        --unit=borgmatic-manual-{{ inventory_hostname }}-create-{{ ansible_date_time.epoch }}
+        --property=KillMode=process
+        borgmatic --config {{ borg_config_dir }}/{{ inventory_hostname }}.yaml create
       tags: borgmatic
 
     - name: initial borgmatic run
-      command: borgmatic --config {{ borg_config_dir }}/{{ inventory_hostname }}.yaml --verbosity -2
+      ansible.builtin.command: >-
+        systemd-run
+        --unit=borgmatic-manual-{{ inventory_hostname }}-run-{{ ansible_date_time.epoch }}
+        --property=KillMode=process
+        borgmatic --config {{ borg_config_dir }}/{{ inventory_hostname }}.yaml --verbosity -2
       tags: borgmatic
 
 

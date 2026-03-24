@@ -1,2 +1,15 @@
 ---
 # defaults file for wit.
+
+wit_borg_borgmatic_version: ""
+
+borg_mysql_dump_enabled: false
+borg_mysql_databases: []
+
+wit_borg_gotify_enabled: false
+wit_borg_gotify_url: ""
+wit_borg_gotify_token: ""
+wit_borg_gotify_priority: 5
+
+wit_borg_proxy_pinger_enabled: false
+wit_borg_proxy_pinger_jobs: []
