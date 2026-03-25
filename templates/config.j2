@@ -84,12 +84,26 @@ keep_monthly: {{ borg_retention_policy.keep_monthly | default(6) }}
 keep_yearly: {{ borg_retention_policy.keep_yearly }}
 {% endif %}
 
-{% if borgmatic_hooks is defined and borgmatic_hooks.before_backup is defined %}
+{% set _gotify_enabled = (wit_borg_gotify_enabled | default(false)) and (wit_borg_gotify_token is defined) and ((wit_borg_gotify_token | string | length) > 0) %}
+{% set _before_backup_enabled = borgmatic_hooks is defined and borgmatic_hooks.before_backup is defined %}
+{% if _before_backup_enabled or _gotify_enabled %}
 # Hooks (using commands instead of deprecated before_backup)
 commands:
+{% if _before_backup_enabled %}
 - before: repository
   run:
 {% for command in borgmatic_hooks.before_backup %}
     - {{ command }}
 {% endfor %}
+{% endif %}
+{% if _gotify_enabled %}
+- after: error
+  run:
+    - >-
+      curl -fsS -m 10 -X POST
+      -F "title=borgmatic"
+      -F "message=borgmatic failed on {{ inventory_hostname }}"
+      -F "priority={{ wit_borg_gotify_priority | default(5) }}"
+      "{{ (wit_borg_gotify_url | default(wit_gotify_notify_url | default(''))) | trim | regex_replace('/+$','') }}/message?token={{ wit_borg_gotify_token }}" >/dev/null 2>&1 || true
+{% endif %}
 {% endif %}

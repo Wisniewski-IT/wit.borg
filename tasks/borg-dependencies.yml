@@ -4,6 +4,7 @@
 - name: Install borgbackup system dependencies
   ansible.builtin.apt:
     name:
+      - curl
       - liblz4-dev
       - libacl1-dev
       - libssl-dev

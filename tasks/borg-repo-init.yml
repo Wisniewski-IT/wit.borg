@@ -137,7 +137,7 @@
     - name: create borgmatic repository
       ansible.builtin.command: >-
         systemd-run
-        --unit=borgmatic-manual-{{ inventory_hostname }}-create-{{ ansible_date_time.epoch }}
+        --unit=borgmatic-manual-{{ inventory_hostname }}-create-{{ lookup('pipe', 'date +%s') }}
         --property=KillMode=process
         borgmatic --config {{ borg_config_dir }}/{{ inventory_hostname }}.yaml create
       tags: borgmatic
@@ -145,7 +145,7 @@
     - name: initial borgmatic run
       ansible.builtin.command: >-
         systemd-run
-        --unit=borgmatic-manual-{{ inventory_hostname }}-run-{{ ansible_date_time.epoch }}
+        --unit=borgmatic-manual-{{ inventory_hostname }}-run-{{ lookup('pipe', 'date +%s') }}
         --property=KillMode=process
         borgmatic --config {{ borg_config_dir }}/{{ inventory_hostname }}.yaml --verbosity -2
       tags: borgmatic
