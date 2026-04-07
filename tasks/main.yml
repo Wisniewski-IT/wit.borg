@@ -18,9 +18,36 @@
 - name: Call borgbase.ansible_role_borgbackup
   import_role:
     name: borgbase.ansible_role_borgbackup
+  vars:
+    borgmatic_version: "{{ wit_borg_borgmatic_version | default(omit) }}"
+    borgmatic_config_name: "{{ inventory_hostname }}.yaml"
+    borgmatic_timer_cron_name: "borgmatic-{{ inventory_hostname }}"
+
+- name: Render borgmatic config (wit.borg)
+  ansible.builtin.template:
+    src: config.j2
+    dest: "{{ borg_config_dir }}/{{ inventory_hostname }}.yaml"
+    mode: '0600'
+    owner: root
+    group: root
+  tags: borgmatic
+
+- name: Remove legacy shared borgmatic config file
+  ansible.builtin.file:
+    path: /etc/borgmatic/config.yaml
+    state: absent
+
+- name: Remove legacy shared borgmatic cron file
+  ansible.builtin.file:
+    path: /etc/cron.d/borgmatic
+    state: absent
 
 - name: Check borg repository status
   import_tasks: borg-repo-check.yml
+
+- name: Proxy pinger (run borgmatic remotely + Healthchecks ping)
+  import_tasks: proxy-pinger.yml
+  when: wit_borg_proxy_pinger_enabled | default(false)
 
 - name: Initialize borg repository
   import_tasks: borg-repo-init.yml

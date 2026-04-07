@@ -1,0 +1,34 @@
+#!/bin/sh
+
+set -eu
+
+DISPLAY_NAME="{{ item.name | default(item.ssh_host) }}"
+SSH_TARGET="{{ (item.ssh_user is defined and (item.ssh_user | string | length) > 0) | ternary(item.ssh_user ~ '@' ~ item.ssh_host, item.ssh_host) }}"
+REMOTE_CONFIG="{{ item.remote_config | default('/etc/borgmatic/' ~ item.remote_config_name | default((item.name | default(item.ssh_host)) ~ '.yaml')) }}"
+GOTIFY_URL="{{ item.gotify_url | default('') }}"
+GOTIFY_TOKEN="{{ item.gotify_token | default('') }}"
+GOTIFY_TITLE="{{ item.gotify_title | default('borgmatic proxy pinger') }}"
+GOTIFY_PRIORITY="{{ item.gotify_priority | default(5) }}"
+
+GOTIFY_ENDPOINT="${GOTIFY_URL%/}"
+case "${GOTIFY_ENDPOINT}" in
+  */message) : ;;
+  "") : ;;
+  *) GOTIFY_ENDPOINT="${GOTIFY_ENDPOINT}/message" ;;
+esac
+
+if ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=15 "${SSH_TARGET}" \
+  "borgmatic --config '${REMOTE_CONFIG}' create"; then
+  exit 0
+fi
+
+if [ -n "${GOTIFY_URL}" ] && [ -n "${GOTIFY_TOKEN}" ]; then
+  curl -fsS -m 10 \
+    -X POST \
+    -F "title=${GOTIFY_TITLE}" \
+    -F "message=borgmatic create failed for ${DISPLAY_NAME} (${SSH_TARGET})" \
+    -F "priority=${GOTIFY_PRIORITY}" \
+    "${GOTIFY_ENDPOINT}?token=${GOTIFY_TOKEN}" >/dev/null 2>&1 || true
+fi
+
+exit 1

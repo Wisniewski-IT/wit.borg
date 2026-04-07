@@ -1,0 +1,33 @@
+---
+
+- name: Install repo stats pinger dependencies
+  ansible.builtin.package:
+    name:
+      - curl
+      - python3
+    state: present
+  become: true
+  when: wit_borg_repo_stats_pinger_enabled | default(false)
+  tags: borgmatic
+
+- name: Install repo stats pinger scripts
+  ansible.builtin.template:
+    src: repo-stats-pinger.sh.j2
+    dest: "/usr/local/bin/wit-borg-repo-stats-pinger-{{ item.name | default(item.ssh_host) }}"
+    mode: "0755"
+  become: true
+  loop: "{{ wit_borg_repo_stats_pinger_jobs | default([]) }}"
+  when: wit_borg_repo_stats_pinger_enabled | default(false)
+  tags: borgmatic
+
+- name: Configure repo stats pinger cron jobs
+  ansible.builtin.cron:
+    name: "wit-borg-repo-stats-pinger-{{ item.name | default(item.ssh_host) }}"
+    user: root
+    minute: "{{ item.minute | default('0') }}"
+    hour: "{{ item.hour | default('12') }}"
+    job: "/usr/local/bin/wit-borg-repo-stats-pinger-{{ item.name | default(item.ssh_host) }}"
+  become: true
+  loop: "{{ wit_borg_repo_stats_pinger_jobs | default([]) }}"
+  when: wit_borg_repo_stats_pinger_enabled | default(false)
+  tags: borgmatic

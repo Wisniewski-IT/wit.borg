@@ -1,0 +1,32 @@
+---
+
+- name: Install proxy pinger dependencies
+  ansible.builtin.package:
+    name:
+      - curl
+    state: present
+  become: true
+  when: wit_borg_proxy_pinger_enabled | default(false)
+  tags: borgmatic
+
+- name: Install proxy pinger scripts
+  ansible.builtin.template:
+    src: proxy-pinger.sh.j2
+    dest: "/usr/local/bin/wit-borg-proxy-pinger-{{ item.name | default(item.ssh_host) }}"
+    mode: "0755"
+  become: true
+  loop: "{{ wit_borg_proxy_pinger_jobs | default([]) }}"
+  when: wit_borg_proxy_pinger_enabled | default(false)
+  tags: borgmatic
+
+- name: Configure proxy pinger cron jobs
+  ansible.builtin.cron:
+    name: "wit-borg-proxy-pinger-{{ item.name | default(item.ssh_host) }}"
+    user: root
+    minute: "{{ item.minute | default('0') }}"
+    hour: "{{ item.hour | default('11') }}"
+    job: "/usr/local/bin/wit-borg-proxy-pinger-{{ item.name | default(item.ssh_host) }}"
+  become: true
+  loop: "{{ wit_borg_proxy_pinger_jobs | default([]) }}"
+  when: wit_borg_proxy_pinger_enabled | default(false)
+  tags: borgmatic
