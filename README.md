@@ -37,6 +37,22 @@ borgmatic_timer_hour: "2"
 borgmatic_timer_minute: "0"
 ```
 
+### Skip initial backup during provisioning
+
+By default, when a Borg repository does not exist yet, the role initializes it and then starts an initial `borgmatic create` run via `systemd-run`.
+
+For large hosts where the first backup may take a very long time (and you want provisioning to finish quickly), you can skip starting this initial `create` run during the Ansible execution.
+
+Variable:
+
+- `wit_borg_skip_initial_create` (default: `false`)
+
+Example in `host_vars/<host>/vars.yml`:
+
+```yaml
+wit_borg_skip_initial_create: true
+```
+
 Legacy shared files are removed (if present):
 
 - `/etc/borgmatic/config.yaml`

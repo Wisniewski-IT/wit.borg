@@ -38,7 +38,7 @@
       tags: borgmatic
       
     - name: check SSH connection to borg repository host
-      command: ssh -o BatchMode=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PreferredAuthentications=publickey -o ConnectTimeout=10 -o ConnectionAttempts=1 -o StrictHostKeyChecking=yes -p {{ borg_repository_port }} {{ borg_repository_host }} echo "SSH connection successful"
+      command: ssh -o BatchMode=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PreferredAuthentications=publickey -o ConnectTimeout=10 -o ConnectionAttempts=1 -o StrictHostKeyChecking=yes -p {{ borg_repository_port }} {{ borg_repository_host }} pwd
       register: ssh_connection_check
       failed_when: false
       changed_when: false
@@ -57,7 +57,7 @@
       failed_when: false
       
     - name: check SSH connection again after key installation
-      command: ssh -o BatchMode=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PreferredAuthentications=publickey -o ConnectTimeout=10 -o ConnectionAttempts=1 -o StrictHostKeyChecking=yes -p {{ borg_repository_port }} {{ borg_repository_host }} echo "SSH connection successful"
+      command: ssh -o BatchMode=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PreferredAuthentications=publickey -o ConnectTimeout=10 -o ConnectionAttempts=1 -o StrictHostKeyChecking=yes -p {{ borg_repository_port }} {{ borg_repository_host }} pwd
       register: ssh_connection_check_again
       failed_when: false
       changed_when: false
@@ -89,31 +89,78 @@
         - (ssh_connection_check.rc | default(1)) == 0 or (ssh_connection_check_again.rc | default(1)) == 0
 
     - name: initialize borg repository
-      command: borg init --encryption={{ borg_backup_encryption_method }} ssh://{{ borg_repository_host }}:{{ borg_repository_port }}/./{{ borg_repository_dir }}/{{ borg_repository_name }}
+      ansible.builtin.command: >-
+        borg init --encryption={{ borg_backup_encryption_method }}
+        ssh://{{ borg_repository_host }}:{{ borg_repository_port }}/./{{ borg_repository_dir }}/{{ borg_repository_name }}
       register: borg_init
+      async: "{{ wit_borg_repo_init_timeout | default(600) }}"
+      poll: 5
       changed_when: borg_init.rc == 0
       failed_when:
         - borg_init.rc != 0
         - borg_init.stderr is not search('A repository already exists at')
       tags: borgmatic
 
-    - name: Validate borgmatic MySQL username is not root
-      ansible.builtin.command: sh -c "test -f {{ borg_config_dir }}/{{ inventory_hostname }}.yaml && grep -E '^\s*username:' {{ borg_config_dir }}/{{ inventory_hostname }}.yaml || true"
-      register: borgmatic_mysql_username_lines
-      changed_when: false
-      failed_when:
-        - borg_mysql_dump_enabled | default(false)
-        - borgmatic_mysql_username_lines.stdout | trim == ''
-        - borgmatic_mysql_username_lines.stdout is search('^\s*username:\s*root\s*$', multiline=true)
+    - name: Validate borgmatic MySQL dump variables
+      ansible.builtin.assert:
+        that:
+          - borg_mysql_databases is defined
+          - borg_mysql_databases | length > 0
+        fail_msg: >-
+          borg_mysql_dump_enabled is true but borg_mysql_databases is empty or undefined.
+      when: borg_mysql_dump_enabled | default(false)
       tags: borgmatic
 
-    - name: Validate borgmatic MySQL password is set
-      ansible.builtin.command: sh -c "test -f {{ borg_config_dir }}/{{ inventory_hostname }}.yaml && grep -qE '^\s*password:' {{ borg_config_dir }}/{{ inventory_hostname }}.yaml"
-      register: borgmatic_mysql_password_present
-      changed_when: false
-      failed_when:
-        - borg_mysql_dump_enabled | default(false)
-        - borgmatic_mysql_password_present.rc != 0
+    - name: Validate borgmatic MySQL dump database name is set
+      ansible.builtin.assert:
+        that:
+          - item.name is defined
+          - (item.name | string | length) > 0
+        fail_msg: >-
+          Missing MySQL database name for borg_mysql_databases[{{ _idx }}].name.
+      loop: "{{ borg_mysql_databases | default([]) }}"
+      loop_control:
+        index_var: _idx
+      when: borg_mysql_dump_enabled | default(false)
+      tags: borgmatic
+
+    - name: Validate borgmatic MySQL dump username is set
+      ansible.builtin.assert:
+        that:
+          - (item.username | default(dbuser | default('')) | string | length) > 0
+        fail_msg: >-
+          Missing MySQL dump username for borg_mysql_databases[{{ _idx }}].username.
+          Set borg_mysql_databases[{{ _idx }}].username or dbuser.
+      loop: "{{ borg_mysql_databases | default([]) }}"
+      loop_control:
+        index_var: _idx
+      when: borg_mysql_dump_enabled | default(false)
+      tags: borgmatic
+
+    - name: Validate borgmatic MySQL dump username is not root
+      ansible.builtin.assert:
+        that:
+          - (item.username | default(dbuser | default('')) | string) != 'root'
+        fail_msg: >-
+          Invalid MySQL dump username for borg_mysql_databases[{{ _idx }}].username.
+          Username must not be root.
+      loop: "{{ borg_mysql_databases | default([]) }}"
+      loop_control:
+        index_var: _idx
+      when: borg_mysql_dump_enabled | default(false)
+      tags: borgmatic
+
+    - name: Validate borgmatic MySQL dump password is set
+      ansible.builtin.assert:
+        that:
+          - (item.password | default(dbpass | default('')) | string | length) > 0
+        fail_msg: >-
+          Missing MySQL dump password for borg_mysql_databases[{{ _idx }}].password.
+          Set borg_mysql_databases[{{ _idx }}].password or dbpass.
+      loop: "{{ borg_mysql_databases | default([]) }}"
+      loop_control:
+        index_var: _idx
+      when: borg_mysql_dump_enabled | default(false)
       tags: borgmatic
 
     - name: Show borgmatic MySQL config (password redacted)
@@ -138,6 +185,7 @@
       ansible.builtin.set_fact:
         borgmatic_initial_unit_suffix: "{{ lookup('pipe', 'date +%s') }}"
       tags: borgmatic
+      when: not (wit_borg_skip_initial_create | default(false))
 
     - name: create borgmatic repository
       ansible.builtin.command: >-
@@ -147,6 +195,7 @@
         borgmatic --config {{ borg_config_dir }}/{{ inventory_hostname }}.yaml --lock-wait {{ borg_lock_wait_time | default(300) }} --verbosity 1 create
       register: borgmatic_initial_backup_start
       tags: borgmatic
+      when: not (wit_borg_skip_initial_create | default(false))
 
     - name: Show initial borgmatic backup status commands
       ansible.builtin.debug:
@@ -165,6 +214,7 @@
           list recent archives:
             borg list "ssh://{{ borg_repository_host }}:{{ borg_repository_port }}/./{{ borg_repository_dir }}/{{ inventory_hostname }}" | tail -n 20
       tags: borgmatic
+      when: not (wit_borg_skip_initial_create | default(false))
 
 
 #    - name: register borg repository key
@@ -197,3 +247,7 @@
 
   environment:
     BORG_PASSPHRASE: "{{ borg_passphrase }}"
+    BORG_RSH: >-
+      ssh -o BatchMode=yes -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no
+      -o PreferredAuthentications=publickey -o ConnectTimeout=10 -o ConnectionAttempts=1
+      -o StrictHostKeyChecking=yes -p {{ borg_repository_port }}
