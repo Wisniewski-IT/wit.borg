@@ -1,0 +1,22 @@
+---
+
+- name: Ensure MySQL dump users exist (for borgmatic mysql_databases)
+  community.mysql.mysql_user:
+    name: "{{ item.username | default(dbuser | default('')) }}"
+    password: "{{ item.password | default(dbpass | default('')) }}"
+    priv: >-
+      {{ item.name }}.*:SELECT,LOCK TABLES,SHOW VIEW,EVENT,TRIGGER
+    host: localhost
+    state: present
+    login_unix_socket: >-
+      {{ mysql_login_unix_socket | default('/var/run/mysqld/mysqld.sock') }}
+  loop: "{{ borg_mysql_databases | default([]) }}"
+  when:
+    - wit_borg_manage_mysql_dump_users | default(false)
+    - borg_mysql_dump_enabled | default(false)
+    - borg_mysql_databases is defined
+    - (borg_mysql_databases | length) > 0
+    - (item.username | default(dbuser | default('')) | string | length) > 0
+    - (item.password | default(dbpass | default('')) | string | length) > 0
+  become: true
+  tags: borgmatic

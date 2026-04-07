@@ -3,8 +3,16 @@
 
 wit_borg_borgmatic_version: ""
 
+borg_repo_delete: false
+
+borg_repository_name: "{{ inventory_hostname }}"
+
+borg_lock_wait_time: 300
+
 borg_mysql_dump_enabled: false
 borg_mysql_databases: []
+
+wit_borg_manage_mysql_dump_users: false
 
 wit_borg_gotify_enabled: false
 wit_borg_gotify_url: ""
@@ -13,3 +21,8 @@ wit_borg_gotify_priority: 5
 
 wit_borg_proxy_pinger_enabled: false
 wit_borg_proxy_pinger_jobs: []
+
+wit_borg_repo_stats_hours: 56
+
+wit_borg_repo_stats_pinger_enabled: false
+wit_borg_repo_stats_pinger_jobs: []
