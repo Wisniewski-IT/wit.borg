@@ -35,6 +35,19 @@
     group: root
   tags: borgmatic
 
+- name: Ensure soft MySQL dump directory exists
+  ansible.builtin.file:
+    path: /var/backups/borgmatic/mysql
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  become: true
+  when:
+    - borg_mysql_dump_enabled | default(false)
+    - wit_borg_mysql_dump_ignore_errors | default(false)
+  tags: borgmatic
+
 - name: Ensure MySQL dump user exists (borgmatic mysql_databases)
   ansible.builtin.import_tasks: mysql-dump-user.yml
   when: borg_mysql_dump_enabled | default(false)

@@ -6,6 +6,9 @@ source_directories:
 {% for elem in borg_source_directories %}
 - {{elem}}
 {% endfor %}
+{% if borg_mysql_dump_enabled | default(false) and wit_borg_mysql_dump_ignore_errors | default(false) %}
+- /var/backups/borgmatic/mysql
+{% endif %}
 
 # Repository configuration
 repositories:
@@ -26,7 +29,7 @@ exclude_patterns: []
 exclude_patterns: []
 {% endif %}
 
-{% if borg_mysql_dump_enabled | default(false) %}
+{% if borg_mysql_dump_enabled | default(false) and not (wit_borg_mysql_dump_ignore_errors | default(false)) %}
 {% if borg_mysql_databases is defined and (borg_mysql_databases | length > 0) %}
 mysql_databases:
 {% for db in borg_mysql_databases %}
@@ -87,16 +90,24 @@ keep_yearly: {{ borg_retention_policy.keep_yearly }}
 {% endif %}
 
 {% set _gotify_enabled = (wit_borg_gotify_enabled | default(false)) and (wit_borg_gotify_token is defined) and ((wit_borg_gotify_token | string | length) > 0) %}
-{% set _before_backup_enabled = borgmatic_hooks is defined and borgmatic_hooks.before_backup is defined %}
+{% set _before_backup_enabled = (borgmatic_hooks is defined and borgmatic_hooks.before_backup is defined) or (borg_mysql_dump_enabled | default(false) and wit_borg_mysql_dump_ignore_errors | default(false)) %}
 {% if _before_backup_enabled or _gotify_enabled %}
 # Hooks (using commands instead of deprecated before_backup)
 commands:
 {% if _before_backup_enabled %}
 - before: repository
   run:
+{% if borgmatic_hooks is defined and borgmatic_hooks.before_backup is defined %}
 {% for command in borgmatic_hooks.before_backup %}
     - {{ command }}
 {% endfor %}
+{% endif %}
+{% if borg_mysql_dump_enabled | default(false) and wit_borg_mysql_dump_ignore_errors | default(false) %}
+{% for db in borg_mysql_databases | default([]) %}
+    - >-
+      bash -lc 'umask 077; tmp=$(mktemp); printf "[client]\nuser=%s\npassword=%s\nhost=%s\nport=%s\n" "{{ db.username | default(dbuser | default('')) }}" "{{ db.password | default(dbpass | default('')) }}" "{{ db.hostname | default(dbhost | default('localhost')) }}" "{{ db.port | default(3306) }}" >"$tmp"; mysqldump --defaults-extra-file="$tmp" --add-drop-database --databases "{{ db.name }}" >"/var/backups/borgmatic/mysql/{{ db.name }}.sql" 2>"/var/backups/borgmatic/mysql/{{ db.name }}.err" || true; rm -f "$tmp"'
+{% endfor %}
+{% endif %}
 {% endif %}
 {% if _gotify_enabled %}
 - after: error
