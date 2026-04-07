@@ -76,6 +76,8 @@ mysql_databases:
 # Encryption settings
 encryption_passphrase: "{{ borg_passphrase }}"
 
+lock_wait: {{ borg_lock_wait_time | default(300) }}
+
 # Retention policy settings (at root level, not in sections)
 keep_daily: {{ borg_retention_policy.keep_daily | default(7) }}
 keep_weekly: {{ borg_retention_policy.keep_weekly | default(4) }}

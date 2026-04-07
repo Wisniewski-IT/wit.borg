@@ -1,0 +1,47 @@
+---
+- name: Preflight | required variables
+  ansible.builtin.assert:
+    that:
+      - borg_repository_host is defined
+      - (borg_repository_host | string | length) > 0
+      - borg_repository_port is defined
+      - (borg_repository_port | int) > 0
+      - borg_repository_dir is defined
+      - (borg_repository_dir | string | length) > 0
+      - borg_repository_name is defined
+      - (borg_repository_name | string | length) > 0
+      - borg_passphrase is defined
+      - (borg_passphrase | string | length) > 0
+      - borg_source_directories is defined
+      - (borg_source_directories | length) > 0
+      - borg_retention_policy is defined
+      - borg_retention_policy.keep_daily is defined
+      - borg_retention_policy.keep_weekly is defined
+      - borg_retention_policy.keep_monthly is defined
+    fail_msg: >-
+      Missing required wit.borg variables.
+      Required:
+      borg_repository_host
+      borg_repository_port
+      borg_repository_dir
+      borg_repository_name
+      borg_passphrase
+      borg_source_directories
+      borg_retention_policy.keep_daily
+      borg_retention_policy.keep_weekly
+      borg_retention_policy.keep_monthly
+
+- name: Preflight | mysql dump vars
+  ansible.builtin.assert:
+    that:
+      - >-
+        (borg_mysql_databases is defined and (borg_mysql_databases | length) > 0)
+        or
+        (dbname is defined and (dbname | string | length) > 0 and
+         dbuser is defined and (dbuser | string | length) > 0 and
+         dbpass is defined and (dbpass | string | length) > 0)
+    fail_msg: >-
+      borg_mysql_dump_enabled=true but no MySQL connection details were provided.
+      Provide borg_mysql_databases (recommended) or dbname/dbuser/dbpass
+      (and optionally dbhost).
+  when: borg_mysql_dump_enabled | default(false)

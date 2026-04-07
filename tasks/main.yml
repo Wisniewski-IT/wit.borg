@@ -4,8 +4,11 @@
 
 # TODO: test SSH connection before initializing
 
+- name: Preflight checks
+  ansible.builtin.import_tasks: preflight.yml
+
 - name: Install borgbackup dependencies
-  import_tasks: borg-dependencies.yml
+  ansible.builtin.import_tasks: borg-dependencies.yml
 
 - name: Gather facts (required for borgbase role)
   ansible.builtin.setup:
@@ -32,6 +35,11 @@
     group: root
   tags: borgmatic
 
+- name: Ensure MySQL dump user exists (borgmatic mysql_databases)
+  ansible.builtin.import_tasks: mysql-dump-user.yml
+  when: borg_mysql_dump_enabled | default(false)
+  tags: borgmatic
+
 - name: Remove legacy shared borgmatic config file
   ansible.builtin.file:
     path: /etc/borgmatic/config.yaml
@@ -43,12 +51,16 @@
     state: absent
 
 - name: Check borg repository status
-  import_tasks: borg-repo-check.yml
+  ansible.builtin.import_tasks: borg-repo-check.yml
 
 - name: Proxy pinger (run borgmatic remotely + Healthchecks ping)
-  import_tasks: proxy-pinger.yml
+  ansible.builtin.import_tasks: proxy-pinger.yml
   when: wit_borg_proxy_pinger_enabled | default(false)
 
+- name: Repo stats pinger (stale backup + repo size)
+  ansible.builtin.import_tasks: repo-stats-pinger.yml
+  when: wit_borg_repo_stats_pinger_enabled | default(false)
+
 - name: Initialize borg repository
-  import_tasks: borg-repo-init.yml
+  ansible.builtin.import_tasks: borg-repo-init.yml
   when: not borg_repo_delete and borg_info.failed == true

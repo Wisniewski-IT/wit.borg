@@ -92,6 +92,16 @@ This role can optionally install a cronjob on a separate machine (monitoring hos
 - runs `borgmatic --config <file> create`
 - sends a Gotify notification when the command fails
 
+What it verifies:
+
+- SSH connectivity and non-interactive authentication from the monitoring host to the target host.
+- The target host can run `borgmatic create` successfully using the specified config.
+
+What it does not verify:
+
+- It does not run `borgmatic check`, `prune`, or `compact`.
+- It does not validate backup contents beyond the fact that `borgmatic create` completes successfully.
+
 Variables (set on the monitoring host):
 
 - `wit_borg_proxy_pinger_enabled: true`
@@ -103,17 +113,28 @@ Example in `host_vars/<monitor-host>/vars.yml`:
 wit_borg_proxy_pinger_enabled: true
 
 wit_borg_proxy_pinger_jobs:
-  - name: "domain"
-    ssh_host: "domain.com"
+  - ssh_host: "domain.com"
     ssh_user: "root"
     remote_config: "/etc/borgmatic/domain.com.yaml"
-    gotify_url: "https://gotify.example.org"
+    gotify_url: "https://gotify.example.org/message"
     gotify_token: "{{ vault_gotify_token_borgmatic }}"
     gotify_title: "borgmatic"
     gotify_priority: 5
     hour: "2"
     minute: "0"
 ```
+
+Job fields:
+
+- `ssh_host` (required): hostname/FQDN/IP of the target host.
+- `ssh_user` (optional): SSH user to connect as. If omitted, SSH defaults apply.
+- `remote_config` (optional): borgmatic config path on the target host.
+- `name` (optional): identifier for the cron entry and script name. If omitted it defaults to `ssh_host`.
+- `gotify_url` (optional): Gotify base URL or the full `/message` endpoint.
+- `gotify_token` (optional): Gotify application token.
+- `gotify_title` (optional): Title used for Gotify notifications.
+- `gotify_priority` (optional): Priority used for Gotify notifications.
+- `hour`/`minute` (optional): cron schedule.
 
 Timing:
 
@@ -126,6 +147,51 @@ Notes:
 
 - `gotify_token` is a secret and should be stored in `vault.yml`.
 - SSH key-based auth from the monitoring host to the target host must be set up.
+
+### Repo stats pinger (stale backup + repo size)
+
+This role can optionally install a cronjob on a separate machine (monitoring host) that:
+
+- connects via SSH to a target host
+- retrieves the latest archive timestamp via `borgmatic info --archive latest --json`
+- retrieves repository size information via `borgmatic repo-info --json`
+- sends a Gotify notification when the latest archive is older than the configured threshold
+
+Variables (set on the monitoring host):
+
+- `wit_borg_repo_stats_pinger_enabled: true`
+- `wit_borg_repo_stats_pinger_jobs`: list of jobs
+- `wit_borg_repo_stats_hours`: default staleness threshold in hours (default: `56`)
+
+Example in `host_vars/<monitor-host>/vars.yml`:
+
+```yaml
+wit_borg_repo_stats_pinger_enabled: true
+
+wit_borg_repo_stats_hours: 56
+
+wit_borg_repo_stats_pinger_jobs:
+  - ssh_host: "domain.com"
+    ssh_user: "root"
+    remote_config: "/etc/borgmatic/domain.com.yaml"
+    stale_hours: 56
+    gotify_url: "https://gotify.example.org/message"
+    gotify_token: "{{ vault_gotify_token_borgmatic }}"
+    gotify_title: "borg repo stats"
+    gotify_priority: 5
+    hour: "12"
+    minute: "0"
+```
+
+Job fields:
+
+- `ssh_host` (required): hostname/FQDN/IP of the target host.
+- `ssh_user` (optional): SSH user to connect as.
+- `remote_config` (optional): borgmatic config path on the target host.
+- `name` (optional): identifier for the cron entry and script name. If omitted it defaults to `ssh_host`.
+- `stale_hours` (optional): override staleness threshold for this job (defaults to `wit_borg_repo_stats_hours`).
+- `gotify_url`/`gotify_token`/`gotify_title`/`gotify_priority`: Gotify notification settings.
+- `hour`/`minute` (optional): cron schedule. Defaults: `hour=12`, `minute=0`.
 
 ## Dependencies
 

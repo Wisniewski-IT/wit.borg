@@ -134,20 +134,36 @@
       when: borg_mysql_dump_enabled | default(false)
       tags: borgmatic
 
+    - name: Derive initial borgmatic systemd unit suffix
+      ansible.builtin.set_fact:
+        borgmatic_initial_unit_suffix: "{{ lookup('pipe', 'date +%s') }}"
+      tags: borgmatic
+
     - name: create borgmatic repository
       ansible.builtin.command: >-
         systemd-run
-        --unit=borgmatic-manual-{{ inventory_hostname }}-create-{{ lookup('pipe', 'date +%s') }}
+        --unit=borgmatic-manual-{{ inventory_hostname }}-create-{{ borgmatic_initial_unit_suffix }}
         --property=KillMode=process
-        borgmatic --config {{ borg_config_dir }}/{{ inventory_hostname }}.yaml create
+        borgmatic --config {{ borg_config_dir }}/{{ inventory_hostname }}.yaml --lock-wait {{ borg_lock_wait_time | default(300) }} --verbosity 1 create
+      register: borgmatic_initial_backup_start
       tags: borgmatic
 
-    - name: initial borgmatic run
-      ansible.builtin.command: >-
-        systemd-run
-        --unit=borgmatic-manual-{{ inventory_hostname }}-run-{{ lookup('pipe', 'date +%s') }}
-        --property=KillMode=process
-        borgmatic --config {{ borg_config_dir }}/{{ inventory_hostname }}.yaml --verbosity -2
+    - name: Show initial borgmatic backup status commands
+      ansible.builtin.debug:
+        msg: |
+          Initial borgmatic backup started in background.
+          
+          systemd unit:
+            borgmatic-manual-{{ inventory_hostname }}-create-{{ borgmatic_initial_unit_suffix }}.service
+          
+          follow logs:
+            journalctl -u borgmatic-manual-{{ inventory_hostname }}-create-{{ borgmatic_initial_unit_suffix }}.service -f --no-pager
+          
+          show status:
+            systemctl status borgmatic-manual-{{ inventory_hostname }}-create-{{ borgmatic_initial_unit_suffix }}.service --no-pager
+          
+          list recent archives:
+            borg list "ssh://{{ borg_repository_host }}:{{ borg_repository_port }}/./{{ borg_repository_dir }}/{{ inventory_hostname }}" | tail -n 20
       tags: borgmatic
 
 
