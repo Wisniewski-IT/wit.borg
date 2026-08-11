@@ -3,77 +3,84 @@
 # requires wit.postgresql
 
 # TODO: test SSH connection before initializing
+- name: Skip wit.borg when no borg repository is configured
+  ansible.builtin.debug:
+    msg: "Skipping wit.borg because borg_repository is not defined."
+  when: borg_repository is not defined
 
-- name: Preflight checks
-  ansible.builtin.import_tasks: preflight.yml
+- name: Configure borgmatic backup
+  when: borg_repository is defined
+  block:
+    - name: Preflight checks
+      ansible.builtin.import_tasks: preflight.yml
 
-- name: Install borgbackup dependencies
-  ansible.builtin.import_tasks: borg-dependencies.yml
+    - name: Install borgbackup dependencies
+      ansible.builtin.import_tasks: borg-dependencies.yml
 
-- name: Gather facts (required for borgbase role)
-  ansible.builtin.setup:
-    gather_subset:
-      - min
-  when: ansible_distribution is not defined
-  tags:
-    - always
+    - name: Gather facts (required for borgbase role)
+      ansible.builtin.setup:
+        gather_subset:
+          - min
+      when: ansible_distribution is not defined
+      tags:
+        - always
 
-- name: Call borgbase.ansible_role_borgbackup
-  import_role:
-    name: borgbase.ansible_role_borgbackup
-  vars:
-    borgmatic_version: "{{ wit_borg_borgmatic_version | default(omit) }}"
-    borgmatic_config_name: "{{ inventory_hostname }}.yaml"
-    borgmatic_timer_cron_name: "borgmatic-{{ inventory_hostname }}"
+    - name: Call borgbase.ansible_role_borgbackup
+      import_role:
+        name: borgbase.ansible_role_borgbackup
+      vars:
+        borgmatic_version: "{{ wit_borg_borgmatic_version | default(omit) }}"
+        borgmatic_config_name: "{{ inventory_hostname }}.yaml"
+        borgmatic_timer_cron_name: "borgmatic-{{ inventory_hostname }}"
 
-- name: Render borgmatic config (wit.borg)
-  ansible.builtin.template:
-    src: config.j2
-    dest: "{{ borg_config_dir }}/{{ inventory_hostname }}.yaml"
-    mode: '0600'
-    owner: root
-    group: root
-  tags: borgmatic
+    - name: Render borgmatic config (wit.borg)
+      ansible.builtin.template:
+        src: config.j2
+        dest: "{{ borg_config_dir }}/{{ inventory_hostname }}.yaml"
+        mode: '0600'
+        owner: root
+        group: root
+      tags: borgmatic
 
-- name: Ensure soft MySQL dump directory exists
-  ansible.builtin.file:
-    path: /var/backups/borgmatic/mysql
-    state: directory
-    owner: root
-    group: root
-    mode: '0700'
-  become: true
-  when:
-    - borg_mysql_dump_enabled | default(false)
-    - wit_borg_mysql_dump_ignore_errors | default(false)
-  tags: borgmatic
+    - name: Ensure soft MySQL dump directory exists
+      ansible.builtin.file:
+        path: /var/backups/borgmatic/mysql
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+      become: true
+      when:
+        - borg_mysql_dump_enabled | default(false)
+        - wit_borg_mysql_dump_ignore_errors | default(false)
+      tags: borgmatic
 
-- name: Ensure MySQL dump user exists (borgmatic mysql_databases)
-  ansible.builtin.import_tasks: mysql-dump-user.yml
-  when: borg_mysql_dump_enabled | default(false)
-  tags: borgmatic
+    - name: Ensure MySQL dump user exists (borgmatic mysql_databases)
+      ansible.builtin.import_tasks: mysql-dump-user.yml
+      when: borg_mysql_dump_enabled | default(false)
+      tags: borgmatic
 
-- name: Remove legacy shared borgmatic config file
-  ansible.builtin.file:
-    path: /etc/borgmatic/config.yaml
-    state: absent
+    - name: Remove legacy shared borgmatic config file
+      ansible.builtin.file:
+        path: /etc/borgmatic/config.yaml
+        state: absent
 
-- name: Remove legacy shared borgmatic cron file
-  ansible.builtin.file:
-    path: /etc/cron.d/borgmatic
-    state: absent
+    - name: Remove legacy shared borgmatic cron file
+      ansible.builtin.file:
+        path: /etc/cron.d/borgmatic
+        state: absent
 
-- name: Check borg repository status
-  ansible.builtin.import_tasks: borg-repo-check.yml
+    - name: Check borg repository status
+      ansible.builtin.import_tasks: borg-repo-check.yml
 
-- name: Proxy pinger (run borgmatic remotely + Healthchecks ping)
-  ansible.builtin.import_tasks: proxy-pinger.yml
-  when: wit_borg_proxy_pinger_enabled | default(false)
+    - name: Proxy pinger (run borgmatic remotely + Healthchecks ping)
+      ansible.builtin.import_tasks: proxy-pinger.yml
+      when: wit_borg_proxy_pinger_enabled | default(false)
 
-- name: Repo stats pinger (stale backup + repo size)
-  ansible.builtin.import_tasks: repo-stats-pinger.yml
-  when: wit_borg_repo_stats_pinger_enabled | default(false)
+    - name: Repo stats pinger (stale backup + repo size)
+      ansible.builtin.import_tasks: repo-stats-pinger.yml
+      when: wit_borg_repo_stats_pinger_enabled | default(false)
 
-- name: Initialize borg repository
-  ansible.builtin.import_tasks: borg-repo-init.yml
-  when: not borg_repo_delete and borg_info.failed == true
+    - name: Initialize borg repository
+      ansible.builtin.import_tasks: borg-repo-init.yml
+      when: not borg_repo_delete and borg_info.failed == true
